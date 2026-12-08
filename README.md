@@ -86,6 +86,7 @@
 - **实时进度与日志**：队列等待、构建进度（基于阶段的进度估算）、Pipeline Stage View 阶段图标（成功 / 失败 / 进行中）；阶段支持 **纵向列表 / 横向卡片流程图** 两种视图切换；`progressiveText` 增量拉取日志，自动滚动，error / warn 关键字着色。
 - **构建结束通知**：构建成功 / 失败时弹本地系统通知（桌面 macOS·Linux + 移动 iOS·Android，App 前台运行时；Windows 暂不支持）。可在设置里开关。
 - **内置网络代理与 HTTPS 解密**：转发代理 + 加密代理链路；动态生成 MITM 根证书用于调试 Jenkins HTTPS；移动端证书信任探测与安装引导。详见 [docs/NETWORK_PROXY_PLUGIN.md](docs/NETWORK_PROXY_PLUGIN.md)。
+- **无 GUI 部署（Linux 服务器）**：`deployment-server` 常驻提供 MCP 接口，`deployment-cli` 像 redis-cli 一样连上去管理账号、令牌和监听端口；可一条命令注册开机自启动。见下文「无 GUI 部署」。
 - **主题与国际化**：深色 / 浅色 / 跟随系统三档切换；简体中文 / English（`flutter_localizations` + `intl` + ARB）。
 - **响应式布局**：≥ 1100px 桌面侧边栏 + 标签栏；< 720px 移动 BottomNav。
 - **技术栈**：**Flutter 3.41** + **Dart 3.11** + **Riverpod 3**（状态管理）+ **dio** + **dio_cookie_manager / cookie_jar**（CSRF 会话）+ **window_manager / desktop_multi_window**（桌面多窗口）。标签/页面切换用轻量 Tab 状态机管理（非 go_router）。
@@ -160,6 +161,60 @@ pnpm verify                    # 一键验收：flutter test + dart analyze
 
 ---
 
+## 无 GUI 部署（Linux 服务器）
+
+没有图形界面的服务器上，用两个命令行程序代替桌面 App，供 Agent 通过 MCP 发版：
+
+- `deployment-server`：常驻服务，提供 MCP 接口（与桌面端同一套工具和令牌规则），并在本机开一个管理 socket；
+- `deployment-cli`：连上管理 socket 输入指令，管理 Jenkins 账号、MCP 令牌和监听设置，改动立即生效，不用重启服务。
+
+**1. 构建并上传**（在开发机上执行，产物是单个可执行文件，服务器无需安装 Flutter / Dart）
+
+```bash
+pnpm dist:cli:linux          # x86_64 → build/cli/linux-x64/
+pnpm dist:cli:linux-arm64    # ARM64  → build/cli/linux-arm64/
+scp build/cli/linux-x64/deployment-* user@server:/tmp/
+ssh user@server 'sudo install -m 755 /tmp/deployment-server /tmp/deployment-cli /usr/local/bin/'
+```
+
+**2. 启动并设为开机自启动**
+
+```bash
+sudo deployment-server service install     # 以执行 sudo 的用户身份运行；异常退出 5 秒后自动重启
+deployment-server service status           # 查看状态；日志：journalctl -u deployment-browser -f
+sudo deployment-server service uninstall   # 取消（配置保留）
+```
+
+不用 systemd 时，直接在前台运行 `deployment-server` 即可。
+
+**3. 用 deployment-cli 配置**（以运行服务的用户身份执行；不带参数进入交互模式，带指令则执行一条后退出）
+
+```text
+$ deployment-cli
+deployment> account add prod --url https://jenkins.example.com --user alice
+API Token：                                   ← 隐藏输入，先测试连接，通过才保存
+deployment> account import ~/accounts.export   ← 也可导入桌面端「批量导出」的文件
+deployment> token add agent-a --accounts prod  ← 令牌只显示一次
+deployment> mcp set port 8765
+deployment> mcp set listen all                 ← 默认只监听本机
+deployment> mcp enable
+deployment> status
+deployment> help
+```
+
+脚本里单条执行：`deployment-cli account list`；凭证从标准输入读：`echo "$TOKEN" | deployment-cli account add prod --url ... --user alice`。
+
+**4. Agent 接入**：`POST http://<服务器>:<端口>/mcp`，请求头 `Authorization: Bearer <令牌>`。
+
+**配置与安全**
+
+- 配置在 `~/.config/deployment-browser/`（目录 0700，`config.json` 0600），环境变量 `DEPLOYMENT_CONFIG_DIR` 可改；凭证与桌面端一样 AES-GCM 本地加密，迁移或备份时整个目录一起拷。
+- 管理 socket 只在本机、仅运行服务的用户（和 root）能连，不需要另配管理密码；远程管理请先 ssh 上服务器。
+- `mcp set listen all` 后 MCP 走明文 HTTP，跨公网使用请加 TLS 反向代理或走 ssh 隧道。
+- 服务端暂不支持 Windows；开机自启动仅支持 systemd。
+
+---
+
 ## API 一览
 
 | 用途 | 端点 |
@@ -188,7 +243,7 @@ lib/
 │   ├── theme/                   # AppColors + AppTheme + ThemeController
 │   ├── responsive/              # 桌面 / 移动断点
 │   ├── http/                    # JenkinsHttpClient（Basic Auth + 拦截器 + 代理适配）
-│   ├── storage/                 # secureStorage / SharedPreferences
+│   ├── storage/                 # KeyValueStore（SharedPreferences / JSON 文件）+ 本地加密凭证
 │   ├── locale/                  # 语言控制器
 │   └── utils/                   # logger / 时长格式化 / 错误日志
 ├── features/
@@ -197,8 +252,13 @@ lib/
 │   ├── jenkins/                 # Jenkins API + 项目页 + 参数表单 + 项目树
 │   └── release/                 # 发版流程（trigger / progress / log）
 ├── plug/
-│   └── network_proxy/           # 内置 HTTP/HTTPS 代理、MITM 证书、代理状态探测
+│   ├── network_proxy/           # 内置 HTTP/HTTPS 代理、MITM 证书、代理状态探测
+│   └── mcp_server/              # 内嵌 MCP 接口（供 Agent 发版）
+├── headless/                    # 无 GUI 服务端 / 管理端（纯 Dart，不依赖 Flutter）
 └── l10n/                        # 国际化（zh / en）
+bin/
+├── deployment_server.dart       # 无 GUI 服务端入口
+└── deployment_cli.dart          # 管理端入口
 ```
 
 ---
@@ -218,6 +278,9 @@ lib/
 | `pnpm dist:web` | 构建 Web |
 | `pnpm dist:ios` | 构建 iOS IPA |
 | `pnpm dist:android` | 构建 Android APK |
+| `pnpm dist:cli` | 构建本机的 `deployment-server` / `deployment-cli` |
+| `pnpm dist:cli:linux` | 交叉编译 Linux x86_64 版（`build/cli/linux-x64/`） |
+| `pnpm dist:cli:linux-arm64` | 交叉编译 Linux ARM64 版（`build/cli/linux-arm64/`） |
 | `pnpm clean` | `flutter clean` |
 
 构建产物路径：

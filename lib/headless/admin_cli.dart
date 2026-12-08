@@ -4,7 +4,9 @@ import 'dart:io';
 
 import 'admin_commands.dart';
 import 'admin_protocol.dart';
+import 'checkbox_picker.dart';
 import 'headless_paths.dart';
+import 'terminal_input.dart';
 
 /// deployment-cli 的退出码。
 abstract final class CliExit {
@@ -44,7 +46,10 @@ class AdminClient {
   }
 
   /// 发一条指令并等它的响应；连接断开时抛 [SocketException]。
-  Future<({bool ok, String output})> send(String cmd, Map<String, Object> args) async {
+  Future<({bool ok, String output, Map<String, dynamic> data})> send(
+    String cmd,
+    Map<String, Object> args,
+  ) async {
     final id = _nextId++;
     _socket.writeln(AdminWire.request(id, cmd, args));
     await _socket.flush();
@@ -52,35 +57,17 @@ class AdminClient {
       throw const SocketException('服务端断开了连接');
     }
     final res = jsonDecode(_responses.current) as Map<String, dynamic>;
-    return (ok: res['ok'] == true, output: (res['output'] as String?) ?? '');
+    final data = res['data'];
+    return (
+      ok: res['ok'] == true,
+      output: (res['output'] as String?) ?? '',
+      data: data is Map ? Map<String, dynamic>.from(data) : const <String, dynamic>{},
+    );
   }
 
   Future<void> close() async {
     await _responses.cancel();
     _socket.destroy();
-  }
-}
-
-/// 逐行读标准输入（异步读，Ctrl+C 的处理不会被阻塞）。
-class _Input {
-  _Input() : _lines = StreamIterator(utf8.decoder.bind(stdin).transform(const LineSplitter()));
-
-  final StreamIterator<String> _lines;
-
-  /// 读一行；输入结束（Ctrl+D / 管道读完）返回 null。
-  Future<String?> readLine() async => await _lines.moveNext() ? _lines.current : null;
-
-  /// 读一行不回显的输入（终端里关闭回显）。
-  Future<String?> readSecret(String prompt) async {
-    if (!stdin.hasTerminal) return readLine();
-    stdout.write(prompt);
-    stdin.echoMode = false;
-    try {
-      return await readLine();
-    } finally {
-      stdin.echoMode = true;
-      stdout.writeln();
-    }
   }
 }
 
@@ -105,10 +92,10 @@ Future<int> runAdminCli(List<String> argv) async {
     }
   }
 
-  final input = _Input();
-  // Ctrl+C：恢复终端回显后退出（输入密码时按下也不会让终端一直不回显）。
+  final input = TerminalInput();
+  // Ctrl+C：恢复终端（回显、行输入、光标）后退出，输入密码或勾选时按下也不会把终端弄乱。
   final sigint = ProcessSignal.sigint.watch().listen((_) {
-    if (stdin.hasTerminal) stdin.echoMode = true;
+    restoreTerminal();
     stdout.writeln();
     exit(CliExit.interrupted);
   });
@@ -138,7 +125,7 @@ Future<AdminClient?> _connect(String? explicit) async {
   }
 }
 
-Future<int> _runOnce(List<String> tokens, String? socketPath, _Input input) async {
+Future<int> _runOnce(List<String> tokens, String? socketPath, TerminalInput input) async {
   final ParsedCommand cmd;
   try {
     cmd = parseAdminCommand(tokens);
@@ -162,10 +149,10 @@ Future<int> _runOnce(List<String> tokens, String? socketPath, _Input input) asyn
   }
 }
 
-Future<int> _runInteractive(String? socketPath, _Input input) async {
+Future<int> _runInteractive(String? socketPath, TerminalInput input) async {
   final client = await _connect(socketPath);
   if (client == null) return CliExit.cannotConnect;
-  final tty = stdin.hasTerminal;
+  final tty = isInteractiveTerminal;
   if (tty) {
     stdout.writeln('已连接 deployment-server（${_resolveSocket(socketPath)}）');
     stdout.writeln('输入 help 查看全部指令，exit 退出。');
@@ -213,9 +200,32 @@ Future<int> _runInteractive(String? socketPath, _Input input) async {
 }
 
 /// 补齐需要在本机读取的内容（隐藏输入的凭证、导入文件），发给服务端执行并打印结果。
-Future<int> _execute(AdminClient client, ParsedCommand cmd, _Input input) async {
+Future<int> _execute(AdminClient client, ParsedCommand cmd, TerminalInput input) async {
   final args = cmd.toWireArgs();
+  final pickScope = isInteractiveTerminal &&
+      !args.containsKey('accounts') &&
+      !args.containsKey('projects');
   switch (cmd.spec.name) {
+    case AdminCmd.tokenAdd when pickScope:
+      final scope = await _pickScope(client, input);
+      if (scope == null) return _cancelled();
+      args['accounts'] = scope.accounts;
+      args['projects'] = scope.projects;
+    case AdminCmd.tokenEdit when pickScope:
+      final cur = await client.send(AdminCmd.dataToken, {'id': args['id']!});
+      if (!cur.ok) {
+        stderr.writeln(cur.output);
+        return CliExit.commandFailed;
+      }
+      final scope = await _pickScope(
+        client,
+        input,
+        accounts: _strings(cur.data['accounts']),
+        projects: _strings(cur.data['projects']),
+      );
+      if (scope == null) return _cancelled();
+      args['accounts'] = scope.accounts;
+      args['projects'] = scope.projects;
     case AdminCmd.accountAdd:
       final label = args['password'] == true ? '密码' : 'API Token';
       final secret = (await input.readSecret('$label：'))?.trim() ?? '';
@@ -250,6 +260,90 @@ Future<int> _execute(AdminClient client, ParsedCommand cmd, _Input input) async 
   }
   stderr.writeln(res.output);
   return CliExit.commandFailed;
+}
+
+int _cancelled() {
+  stdout.writeln('已取消，没有修改');
+  return CliExit.ok;
+}
+
+List<String> _strings(Object? raw) =>
+    raw is List ? raw.map((e) => e.toString()).toList() : const [];
+
+/// 勾选令牌范围：先勾账号，再按账号列出 Jenkins 项目勾选；不勾 = 全部。
+/// [accounts] / [projects] 是当前范围（编辑时预先勾上）。Esc 取消返回 null。
+Future<({List<String> accounts, List<String> projects})?> _pickScope(
+  AdminClient client,
+  TerminalInput input, {
+  List<String> accounts = const [],
+  List<String> projects = const [],
+}) async {
+  final res = await client.send(AdminCmd.dataAccounts, const {});
+  if (!res.ok) {
+    stderr.writeln(res.output);
+    return null;
+  }
+  final all = [
+    for (final a in (res.data['accounts'] as List? ?? const []))
+      Map<String, dynamic>.from(a as Map),
+  ];
+  if (all.isEmpty) {
+    stdout.writeln('还没有账号，令牌范围为全部账号');
+    return (accounts: const <String>[], projects: const <String>[]);
+  }
+  final known = {for (final a in all) a['id'] as String: a};
+  final pickedAccounts = await pickMany(
+    input: input,
+    title: '允许访问的账号',
+    subtitle: '不勾选 = 允许全部账号',
+    items: [
+      for (final a in all) PickItem(a['id'] as String, a['name'] as String, hint: a['host'] as String),
+      // 令牌里引用了但已删除的账号：列出来，方便取消勾选。
+      for (final id in accounts.where((id) => !known.containsKey(id)))
+        PickItem(id, id, hint: '已删除'),
+    ],
+    initial: accounts.toSet(),
+  );
+  if (pickedAccounts == null) return null;
+  if (pickedAccounts.isEmpty) {
+    return (accounts: const <String>[], projects: const <String>[]);
+  }
+
+  final items = <PickItem>[];
+  final listed = <String>{};
+  for (final id in pickedAccounts.where(known.containsKey)) {
+    final name = known[id]!['name'] as String;
+    stdout.write('正在从 Jenkins 拉取「$name」的项目列表…');
+    final p = await client.send(AdminCmd.accountProjects, {'名称': id});
+    stdout.write('\r\x1B[2K');
+    if (!p.ok) {
+      stderr.writeln(p.output);
+      return null;
+    }
+    final names = _strings(p.data['projects']);
+    items.add(PickItem.header(name));
+    if (names.isEmpty) items.add(const PickItem.header('  （没有可发版的项目）'));
+    for (final n in names) {
+      items.add(PickItem(n, n));
+      listed.add(n);
+    }
+  }
+  final stale = projects.where((p) => !listed.contains(p)).toList();
+  if (stale.isNotEmpty) {
+    items.add(const PickItem.header('已不在 Jenkins 列表里的项目'));
+    for (final n in stale) {
+      items.add(PickItem(n, n));
+    }
+  }
+  final pickedProjects = await pickMany(
+    input: input,
+    title: '允许访问的项目',
+    subtitle: '不勾选 = 允许所选账号下的全部项目',
+    items: items,
+    initial: projects.toSet(),
+  );
+  if (pickedProjects == null) return null;
+  return (accounts: pickedAccounts, projects: pickedProjects);
 }
 
 String _helpText(ParsedCommand cmd) {

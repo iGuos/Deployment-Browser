@@ -11,8 +11,10 @@ abstract final class AdminCmd {
   static const accountRemove = 'account remove';
   static const accountTest = 'account test';
   static const accountImport = 'account import';
+  static const accountProjects = 'account projects';
   static const tokenList = 'token list';
   static const tokenAdd = 'token add';
+  static const tokenEdit = 'token edit';
   static const tokenRemove = 'token remove';
   static const mcpEnable = 'mcp enable';
   static const mcpDisable = 'mcp disable';
@@ -21,6 +23,10 @@ abstract final class AdminCmd {
   static const status = 'status';
   static const help = 'help';
   static const exit = 'exit';
+
+  /// 管理端勾选界面内部使用，不出现在 help 里。
+  static const dataAccounts = '_data accounts';
+  static const dataToken = '_data token';
 }
 
 class ArgSpec {
@@ -143,6 +149,13 @@ const kAdminCommands = <CommandSpec>[
     examples: ['account import /home/alice/accounts.export'],
   ),
   CommandSpec(
+    name: AdminCmd.accountProjects,
+    group: '账号',
+    summary: '列出账号下的全部 Jenkins 项目（fullName）',
+    args: [ArgSpec('名称', '账号名称或 id')],
+    notes: ['每次都从 Jenkins 现拉。'],
+  ),
+  CommandSpec(
     name: AdminCmd.tokenList,
     group: 'MCP 令牌',
     summary: '列出令牌（不显示令牌内容）',
@@ -156,9 +169,32 @@ const kAdminCommands = <CommandSpec>[
       OptionSpec('accounts', valueName: '账号,...', description: '允许使用的账号（名称或 id，逗号分隔）；不填为全部账号'),
       OptionSpec('projects', valueName: '项目,...', description: '允许使用的项目（Jenkins fullName，逗号分隔）；不填为所选账号的全部项目，须同时指定 --accounts'),
     ],
+    notes: [
+      '在终端里执行且没带 --accounts / --projects 时，进入勾选界面：先勾账号，再勾项目；不勾 = 全部。',
+      '勾选界面：↑↓ 移动，空格 勾选 / 取消，a 全选 / 全不选，回车 确认，Esc 取消。',
+    ],
     examples: [
       'token add agent-a',
       'token add agent-a --accounts prod --projects backend/order-service,backend/user-service',
+    ],
+  ),
+  CommandSpec(
+    name: AdminCmd.tokenEdit,
+    group: 'MCP 令牌',
+    summary: '修改令牌的备注和范围，令牌内容不变',
+    args: [ArgSpec('id', '令牌 id（token list 里查看）')],
+    options: [
+      OptionSpec('label', valueName: '备注名', description: '新的备注名'),
+      OptionSpec('accounts', valueName: '账号,...', description: '允许使用的账号（名称或 id，逗号分隔）；* 为全部账号'),
+      OptionSpec('projects', valueName: '项目,...', description: '允许使用的项目（Jenkins fullName，逗号分隔）；* 为全部项目'),
+    ],
+    notes: [
+      '在终端里执行且没带 --accounts / --projects 时，进入勾选界面，当前范围已预先勾上。',
+      '账号改为全部时，项目范围一并改为全部（与桌面端一致）。',
+    ],
+    examples: [
+      'token edit tok_1796712577970843',
+      'token edit tok_1796712577970843 --label agent-b --accounts prod --projects "*"',
     ],
   ),
   CommandSpec(

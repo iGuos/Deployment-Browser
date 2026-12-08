@@ -8,8 +8,21 @@ abstract final class AdminWire {
   static String request(int id, String cmd, Map<String, Object?> args) =>
       jsonEncode({'id': id, 'cmd': cmd, 'args': args});
 
-  static String response(Object? id, {required bool ok, required String output}) =>
-      jsonEncode({'id': id, 'ok': ok, 'output': output});
+  static String response(
+    Object? id, {
+    required bool ok,
+    required String output,
+    Map<String, Object?>? data,
+  }) =>
+      jsonEncode({'id': id, 'ok': ok, 'output': output, 'data': ?data});
+}
+
+/// 一条指令的执行结果：给人看的 [output]，以及管理端勾选界面要用的结构化 [data]。
+class AdminResult {
+  const AdminResult(this.output, {this.data});
+
+  final String output;
+  final Map<String, Object?>? data;
 }
 
 /// 服务端执行指令时的预期内错误（参数不对、账号不存在等），原样回给管理端。

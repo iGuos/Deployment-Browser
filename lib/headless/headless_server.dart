@@ -168,11 +168,11 @@ Future<String> _handleLine(String line, HeadlessAdminExecutor executor) async {
     final cmd = req['cmd'];
     final args = req['args'];
     if (cmd is! String) throw const FormatException();
-    final output = await executor.execute(
+    final result = await executor.execute(
       cmd,
       args is Map ? Map<String, dynamic>.from(args) : <String, dynamic>{},
     );
-    return AdminWire.response(id, ok: true, output: output);
+    return AdminWire.response(id, ok: true, output: result.output, data: result.data);
   } on FormatException {
     return AdminWire.response(id, ok: false, output: '请求格式不对（管理端和服务端版本不一致？）');
   } on AdminCommandError catch (e) {

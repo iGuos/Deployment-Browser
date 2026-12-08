@@ -89,9 +89,11 @@ class McpJenkinsService {
     final (account, accountErr) = await _requireAccount(token, externalId);
     if (accountErr != null) return accountErr;
 
-    final roots = await _ref.read(
-      jenkinsTreeForAccountProvider(account!.id).future,
-    );
+    // 每次从 Jenkins 现拉，Agent 能立即看到新增 / 删除的项目；
+    // 不走侧栏的项目树缓存，也就不会触发桌面端侧栏刷新。
+    final repo = _ref.read(jenkinsRepositoryForAccountProvider(account!.id));
+    if (repo == null) return _accountUnavailable();
+    final roots = await repo.fetchTree();
     final projects = collectSidebarProjectNodes(roots)
         .where((n) => token.allowsProject(n.fullName))
         .map(_projectJson)

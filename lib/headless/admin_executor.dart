@@ -5,6 +5,7 @@ import 'package:riverpod/riverpod.dart';
 
 import '../core/http/jenkins_http_client.dart';
 import '../features/jenkins/data/jenkins_repository.dart';
+import '../features/jenkins/domain/jenkins_tree_transform.dart';
 import '../features/settings/data/jenkins_accounts_bulk_export.dart';
 import '../features/settings/data/jenkins_accounts_repository.dart';
 import '../features/settings/domain/jenkins_account.dart';
@@ -31,7 +32,19 @@ class HeadlessAdminExecutor {
   final void Function(String) log;
   final DateTime _startedAt;
 
-  Future<String> execute(String cmd, Map<String, dynamic> args) {
+  Future<AdminResult> execute(String cmd, Map<String, dynamic> args) async {
+    switch (cmd) {
+      case AdminCmd.accountProjects:
+        return _accountProjects(args);
+      case AdminCmd.dataAccounts:
+        return _dataAccounts();
+      case AdminCmd.dataToken:
+        return _dataToken(args);
+    }
+    return AdminResult(await _executeText(cmd, args));
+  }
+
+  Future<String> _executeText(String cmd, Map<String, dynamic> args) {
     switch (cmd) {
       case AdminCmd.accountList:
         return _accountList();
@@ -47,6 +60,8 @@ class HeadlessAdminExecutor {
         return _tokenList();
       case AdminCmd.tokenAdd:
         return _tokenAdd(args);
+      case AdminCmd.tokenEdit:
+        return _tokenEdit(args);
       case AdminCmd.tokenRemove:
         return _tokenRemove(args);
       case AdminCmd.mcpEnable:
@@ -162,6 +177,49 @@ class HeadlessAdminExecutor {
     ].join('\n');
   }
 
+  /// 从 Jenkins 现拉项目列表，与 MCP 的 list_projects、桌面端令牌对话框同一套筛选。
+  Future<AdminResult> _accountProjects(Map<String, dynamic> args) async {
+    final account = await _resolveAccount(_requireStr(args, '名称'));
+    final names = await _fetchProjects(account);
+    final output = names.isEmpty
+        ? '「${account.displayName}」下没有可发版的项目'
+        : ['「${account.displayName}」共 ${names.length} 个项目：', for (final n in names) '  $n'].join('\n');
+    return AdminResult(output, data: {'projects': names});
+  }
+
+  Future<List<String>> _fetchProjects(JenkinsAccount account) async {
+    final repo = container.read(jenkinsRepositoryForAccountProvider(account.id));
+    if (repo == null) throw AdminCommandError('账号「${account.displayName}」配置不完整');
+    try {
+      final roots = await repo.fetchTree();
+      return collectSidebarProjectNodes(roots).map((n) => n.fullName).toList(growable: false);
+    } catch (e) {
+      final msg = e is JenkinsException ? e.message : e.toString();
+      throw AdminCommandError('拉取「${account.displayName}」的项目列表失败：$msg');
+    }
+  }
+
+  /// 管理端勾选界面用：账号清单。
+  Future<AdminResult> _dataAccounts() async {
+    final list = await _accounts();
+    return AdminResult('', data: {
+      'accounts': [
+        for (final a in list) {'id': a.id, 'name': a.displayName, 'host': a.config.displayHost},
+      ],
+    });
+  }
+
+  /// 管理端勾选界面用：令牌当前的范围（不含令牌内容）。
+  Future<AdminResult> _dataToken(Map<String, dynamic> args) async {
+    final t = _requireToken(_requireStr(args, 'id'));
+    return AdminResult('', data: {
+      'id': t.id,
+      'label': t.label,
+      'accounts': t.allowedAccountIds,
+      'projects': t.allowedProjectFullNames,
+    });
+  }
+
   Future<String> _testConfig(JenkinsConfig cfg, {required String failPrefix}) async {
     try {
       final res = await testJenkinsConnection(cfg);
@@ -219,16 +277,7 @@ class HeadlessAdminExecutor {
 
   Future<String> _tokenAdd(Map<String, dynamic> args) async {
     final label = _requireStr(args, '备注名');
-    final accountKeys = _splitList(args['accounts']);
-    final projects = _splitList(args['projects']);
-    if (projects.isNotEmpty && accountKeys.isEmpty) {
-      throw AdminCommandError('限定项目时要同时用 --accounts 指定账号');
-    }
-    final accountIds = <String>[];
-    for (final k in accountKeys) {
-      final id = (await _resolveAccount(k)).id;
-      if (!accountIds.contains(id)) accountIds.add(id);
-    }
+    final (accountIds, projects) = await _scope(args, accounts: const [], projects: const []);
     final token = McpToken(
       id: McpToken.generateId(),
       label: label,
@@ -249,11 +298,72 @@ class HeadlessAdminExecutor {
     ].join('\n');
   }
 
+  /// 修改备注和范围；令牌内容不变，正在使用的客户端不受影响。
+  Future<String> _tokenEdit(Map<String, dynamic> args) async {
+    final cur = _requireToken(_requireStr(args, 'id'));
+    final label = args['label'] is String ? (args['label'] as String).trim() : cur.label;
+    if (label.isEmpty) throw AdminCommandError('备注不能为空');
+    if (!args.containsKey('label') && !args.containsKey('accounts') && !args.containsKey('projects')) {
+      throw AdminCommandError('没有要修改的内容：用 --label / --accounts / --projects 指定，或在终端里执行进入勾选');
+    }
+    final (accountIds, projects) = await _scope(
+      args,
+      accounts: cur.allowedAccountIds,
+      projects: cur.allowedProjectFullNames,
+    );
+    final next = cur.copyWith(
+      label: label,
+      allowedAccountIds: accountIds,
+      allowedProjectFullNames: projects,
+    );
+    await _mcpCtl.update(
+      (c) => c.copyWith(tokens: [for (final t in c.tokens) t.id == cur.id ? next : t]),
+    );
+    log('管理端：修改令牌「$label」（${cur.id}）');
+    final names = {for (final a in await _accounts()) a.id: a.displayName};
+    return [
+      '已更新令牌「$label」（${cur.id}），令牌内容不变',
+      '账号范围：${accountIds.isEmpty ? '全部' : accountIds.map((id) => names[id] ?? '$id（已删除）').join(', ')}',
+      '项目范围：${projects.isEmpty ? '全部' : '${projects.length} 个'}',
+    ].join('\n');
+  }
+
+  /// 解析请求里的范围。`accounts` / `projects` 缺省时沿用传入的当前值；
+  /// 字符串为逗号分隔（`*` 表示全部），列表为勾选结果（空列表表示全部）。
+  /// 账号为全部时项目范围无意义，一律清空（与桌面端一致）。
+  Future<(List<String>, List<String>)> _scope(
+    Map<String, dynamic> args, {
+    required List<String> accounts,
+    required List<String> projects,
+  }) async {
+    var accountIds = accounts;
+    if (args.containsKey('accounts')) {
+      accountIds = [];
+      for (final k in _parseList(args['accounts'])) {
+        final id = (await _resolveAccount(k)).id;
+        if (!accountIds.contains(id)) accountIds.add(id);
+      }
+    }
+    var projectNames = projects;
+    if (args.containsKey('projects')) {
+      projectNames = _parseList(args['projects']);
+      if (projectNames.isNotEmpty && accountIds.isEmpty) {
+        throw AdminCommandError('限定项目时要同时用 --accounts 指定账号');
+      }
+    }
+    if (accountIds.isEmpty) projectNames = const [];
+    return (accountIds, projectNames);
+  }
+
+  McpToken _requireToken(String id) {
+    final hit = _mcpConfig.tokens.where((t) => t.id == id).firstOrNull;
+    if (hit == null) throw AdminCommandError('找不到令牌「$id」，用 token list 查看 id');
+    return hit;
+  }
+
   Future<String> _tokenRemove(Map<String, dynamic> args) async {
     final key = _requireStr(args, 'id');
-    final tokens = _mcpConfig.tokens;
-    final hit = tokens.where((t) => t.id == key).firstOrNull;
-    if (hit == null) throw AdminCommandError('找不到令牌「$key」，用 token list 查看 id');
+    final hit = _requireToken(key);
     await _mcpCtl.update(
       (c) => c.copyWith(tokens: c.tokens.where((t) => t.id != key).toList(growable: false)),
     );
@@ -354,14 +464,17 @@ class HeadlessAdminExecutor {
     return s;
   }
 
-  static List<String> _splitList(Object? raw) {
-    if (raw is! String) return const [];
-    return raw
-        .split(',')
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toSet()
-        .toList(growable: false);
+  static List<String> _parseList(Object? raw) {
+    final Iterable<String> items;
+    if (raw is List) {
+      items = raw.map((e) => e.toString());
+    } else if (raw is String) {
+      if (raw.trim() == '*') return const [];
+      items = raw.split(',');
+    } else {
+      return const [];
+    }
+    return items.map((e) => e.trim()).where((e) => e.isNotEmpty).toSet().toList(growable: false);
   }
 
   static String _authLabel(JenkinsAuthKind k) =>

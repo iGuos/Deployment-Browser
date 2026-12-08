@@ -194,7 +194,9 @@ $ deployment-cli
 deployment> account add prod --url https://jenkins.example.com --user alice
 API Token：                                   ← 隐藏输入，先测试连接，通过才保存
 deployment> account import ~/accounts.export   ← 也可导入桌面端「批量导出」的文件
-deployment> token add agent-a --accounts prod  ← 令牌只显示一次
+deployment> account projects prod             ← 列出该账号下的全部 Jenkins 项目
+deployment> token add agent-a                  ← 进入勾选：先勾账号，再勾项目（不勾 = 全部）；令牌只显示一次
+deployment> token edit <id>                    ← 修改备注和范围，当前范围已预先勾上，令牌内容不变
 deployment> mcp set port 8765
 deployment> mcp set listen all                 ← 默认只监听本机
 deployment> mcp enable
@@ -202,7 +204,9 @@ deployment> status
 deployment> help
 ```
 
-脚本里单条执行：`deployment-cli account list`；凭证从标准输入读：`echo "$TOKEN" | deployment-cli account add prod --url ... --user alice`。
+勾选界面：↑↓ 移动，空格 勾选 / 取消，a 全选 / 全不选，回车 确认，Esc 取消。
+
+脚本里单条执行：`deployment-cli account list`；凭证从标准输入读：`echo "$TOKEN" | deployment-cli account add prod --url ... --user alice`；令牌范围用选项指定：`deployment-cli token add agent-a --accounts prod --projects backend/order-service`（`*` 表示全部）。
 
 **4. Agent 接入**：`POST http://<服务器>:<端口>/mcp`，请求头 `Authorization: Bearer <令牌>`。
 

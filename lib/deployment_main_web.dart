@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
+import 'core/storage/key_value_store.dart';
 import 'core/storage/preferences.dart';
+import 'core/storage/shared_preferences_key_value_store.dart';
 import 'core/utils/error_log_service.dart';
 import 'core/utils/provider_boot_observer.dart';
 
@@ -14,12 +16,16 @@ Future<void> deploymentMain(List<String> args) async {
 
   final prefs = await SharedPreferences.getInstance();
   await prefs.reload();
-  await errorLogService.bind(prefs);
+  final store = SharedPreferencesKeyValueStore(prefs);
+  await errorLogService.bind(store);
 
   runApp(
     ProviderScope(
       observers: [ProviderBootObserver()],
-      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        keyValueStoreProvider.overrideWithValue(store),
+      ],
       child: const DeploymentApp(),
     ),
   );

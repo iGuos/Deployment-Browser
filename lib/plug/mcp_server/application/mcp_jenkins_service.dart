@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:riverpod/riverpod.dart';
 
 import '../../../features/jenkins/application/build_attribution_provider.dart';
 import '../../../features/jenkins/data/jenkins_repository.dart';

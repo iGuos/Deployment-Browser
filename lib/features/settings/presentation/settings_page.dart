@@ -97,7 +97,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     setState(() => _saving = true);
     try {
       final cfg = _draftConfig();
-      final id = current?.id ?? _generateAccountId(cfg);
+      final id = current?.id ?? JenkinsAccount.generateId(cfg);
       final name = _nameCtrl.text.trim().isEmpty ? cfg.displayHost : _nameCtrl.text.trim();
       final account = JenkinsAccount(id: id, name: name, config: cfg);
       final isNew = current == null;
@@ -117,12 +117,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
-  }
-
-  String _generateAccountId(JenkinsConfig cfg) {
-    final base =
-        '${cfg.username}@${cfg.displayHost}'.replaceAll(RegExp(r'[^A-Za-z0-9_.@-]'), '_');
-    return '$base-${DateTime.now().millisecondsSinceEpoch}';
   }
 
   Future<void> _copyToClipboard(String text) async {

@@ -1,4 +1,4 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:riverpod/riverpod.dart';
 
 import 'mcp_server_binding_io.dart'
     if (dart.library.html) 'mcp_server_binding_stub.dart' as impl;

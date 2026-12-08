@@ -1,4 +1,4 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// 内嵌 MCP 服务器的近期日志（环形缓冲），供设置面板查看启停与调用情况。
 class McpServerLogNotifier extends Notifier<List<String>> {

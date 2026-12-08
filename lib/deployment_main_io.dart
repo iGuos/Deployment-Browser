@@ -7,7 +7,9 @@ import 'package:window_manager/window_manager.dart';
 
 import 'app.dart';
 import 'core/notifications/build_notifier.dart';
+import 'core/storage/key_value_store.dart';
 import 'core/storage/preferences.dart';
+import 'core/storage/shared_preferences_key_value_store.dart';
 import 'core/utils/app_logger.dart';
 import 'core/utils/error_log_service.dart';
 import 'core/utils/provider_boot_observer.dart';
@@ -96,8 +98,9 @@ Future<void> deploymentMain(List<String> args) async {
 
   final prefs = await SharedPreferences.getInstance();
   await prefs.reload();
-  await errorLogService.bind(prefs);
-  await _resetPersistedProxyListening(prefs);
+  final store = SharedPreferencesKeyValueStore(prefs);
+  await errorLogService.bind(store);
+  await _resetPersistedProxyListening(store);
   await initBuildNotifications();
 
   runApp(
@@ -105,7 +108,7 @@ Future<void> deploymentMain(List<String> args) async {
       observers: [ProviderBootObserver()],
       overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),
-        networkProxySharedPreferencesProvider.overrideWithValue(prefs),
+        keyValueStoreProvider.overrideWithValue(store),
         networkProxyLoggerProvider.overrideWithValue((
           message, {
           error,
@@ -149,7 +152,7 @@ bool _isDesktopPlatform(TargetPlatform p) =>
     p == TargetPlatform.windows ||
     p == TargetPlatform.linux;
 
-Future<void> _resetPersistedProxyListening(SharedPreferences prefs) async {
+Future<void> _resetPersistedProxyListening(KeyValueStore prefs) async {
   final state = NetworkProxyStateCodec.decode(
     prefs.getString(NetworkProxyStateCodec.preferenceKey),
   );

@@ -1,4 +1,4 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:riverpod/riverpod.dart';
 
 import '../../../core/http/jenkins_http_client.dart';
 import '../../../plug/network_proxy/network_proxy_state.dart';

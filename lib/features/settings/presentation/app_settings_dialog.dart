@@ -194,8 +194,8 @@ class _AppSettingsDialog extends ConsumerWidget {
                 ),
               ],
               Divider(height: 24, color: palette.borderSubtle),
-              ListenableBuilder(
-                listenable: errorLogService,
+              StreamBuilder<void>(
+                stream: errorLogService.changes,
                 builder: (ctx, _) {
                   final count = errorLogService.entries.length;
                   return _SectionTile(

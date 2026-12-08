@@ -1,11 +1,10 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:meta/meta.dart';
+import 'package:riverpod/riverpod.dart';
 
 import '../../../core/storage/encrypted_secret_store.dart';
-import '../../../core/storage/preferences.dart';
+import '../../../core/storage/key_value_store.dart';
 import '../../../core/utils/app_logger.dart';
 import '../domain/jenkins_account.dart';
 import '../domain/jenkins_config.dart';
@@ -25,19 +24,19 @@ const _kLegacyAccountId = 'default';
 
 /// 多账号持久化仓储。
 ///
-/// - 账号元数据（id / name / baseUrl / username / authKind）以 JSON 数组写入 SharedPreferences；
-/// - 每个账号的 secret 用 [EncryptedSecretStore] 做**本地 AES 加密**后存入 SharedPreferences
+/// - 账号元数据（id / name / baseUrl / username / authKind）以 JSON 数组写入 [KeyValueStore]；
+/// - 每个账号的 secret 用 [EncryptedSecretStore] 做**本地 AES 加密**后存入 [KeyValueStore]
 ///   （不再使用系统钥匙串 / Keystore）；
 /// - 读取时若发现旧版明文回落键（`jenkins.accounts.secret_fallback.{id}`）会一次性迁移到加密存储并清除明文。
 /// - 启动时若发现没有账号但存在老的单账号 key，会迁移成 id="default" 的账号。
 class JenkinsAccountsRepository {
   JenkinsAccountsRepository({
-    required SharedPreferences prefs,
+    required KeyValueStore prefs,
     required EncryptedSecretStore secrets,
   })  : _prefs = prefs,
         _secrets = secrets;
 
-  final SharedPreferences _prefs;
+  final KeyValueStore _prefs;
   final EncryptedSecretStore _secrets;
 
   Future<({List<JenkinsAccount> accounts, String? activeId})> read() async {
@@ -181,7 +180,7 @@ class JenkinsAccountsRepository {
 
 final jenkinsAccountsRepositoryProvider = Provider<JenkinsAccountsRepository>((ref) {
   return JenkinsAccountsRepository(
-    prefs: ref.watch(sharedPreferencesProvider),
+    prefs: ref.watch(keyValueStoreProvider),
     secrets: ref.watch(encryptedSecretStoreProvider),
   );
 });

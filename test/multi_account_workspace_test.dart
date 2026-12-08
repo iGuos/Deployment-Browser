@@ -1,5 +1,7 @@
 import 'package:deployment/core/http/jenkins_http_client.dart';
+import 'package:deployment/core/storage/key_value_store.dart';
 import 'package:deployment/core/storage/preferences.dart';
+import 'package:deployment/core/storage/shared_preferences_key_value_store.dart';
 import 'package:deployment/features/settings/data/jenkins_accounts_repository.dart';
 import 'package:deployment/features/settings/domain/jenkins_account.dart';
 import 'package:deployment/features/settings/domain/jenkins_config.dart';
@@ -34,6 +36,9 @@ void main() {
       container = ProviderContainer(
         overrides: [
           sharedPreferencesProvider.overrideWithValue(prefs),
+          keyValueStoreProvider.overrideWithValue(
+            SharedPreferencesKeyValueStore(prefs),
+          ),
         ],
       );
     });

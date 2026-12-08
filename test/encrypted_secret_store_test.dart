@@ -1,4 +1,5 @@
 import 'package:deployment/core/storage/encrypted_secret_store.dart';
+import 'package:deployment/core/storage/shared_preferences_key_value_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -12,7 +13,7 @@ void main() {
     setUp(() async {
       SharedPreferences.setMockInitialValues({});
       prefs = await SharedPreferences.getInstance();
-      store = EncryptedSecretStore(prefs);
+      store = EncryptedSecretStore(SharedPreferencesKeyValueStore(prefs));
     });
 
     test('write/read roundtrip', () async {
@@ -43,7 +44,7 @@ void main() {
 
     test('survives a fresh store instance (key persisted)', () async {
       await store.write('acct-1', 'persisted-secret');
-      final store2 = EncryptedSecretStore(prefs);
+      final store2 = EncryptedSecretStore(SharedPreferencesKeyValueStore(prefs));
       expect(await store2.read('acct-1'), 'persisted-secret');
     });
 
@@ -51,7 +52,7 @@ void main() {
       await store.write('acct-1', 'secret');
       // 模拟主密钥丢失/被替换：旧密文无法解出，返回 null 而非抛异常。
       await prefs.remove(EncryptedSecretStore.masterKeyPrefKey);
-      final store2 = EncryptedSecretStore(prefs);
+      final store2 = EncryptedSecretStore(SharedPreferencesKeyValueStore(prefs));
       expect(await store2.read('acct-1'), isNull);
     });
   });

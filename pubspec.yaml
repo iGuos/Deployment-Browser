@@ -14,8 +14,10 @@ dependencies:
 
   cupertino_icons: ^1.0.8
 
-  # 状态管理
+  # 状态管理（riverpod 供无 GUI 服务端的纯 Dart 代码直接引用）
   flutter_riverpod: ^3.3.1
+  riverpod: ^3.2.1
+  meta: ^1.17.0
 
   # 路由
   go_router: ^17.2.3

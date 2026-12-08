@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:meta/meta.dart';
 
 import 'jenkins_config.dart';
 
@@ -17,6 +17,13 @@ class JenkinsAccount {
   final String id;
   final String name;
   final JenkinsConfig config;
+
+  /// 新账号的本地 id：`用户名@主机-毫秒时间戳`（非法字符替换为 `_`）。
+  static String generateId(JenkinsConfig cfg) {
+    final base = '${cfg.username}@${cfg.displayHost}'
+        .replaceAll(RegExp(r'[^A-Za-z0-9_.@-]'), '_');
+    return '$base-${DateTime.now().millisecondsSinceEpoch}';
+  }
 
   /// 显示用的"短名"：name 非空则用 name，否则回落到 host。
   String get displayName {

@@ -2,14 +2,13 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:cryptography/cryptography.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:riverpod/riverpod.dart';
 
-import 'preferences.dart';
+import 'key_value_store.dart';
 
 /// 本地自加密的凭证存储（不使用系统钥匙串 / Keystore）。
 ///
-/// - 用 AES-GCM-256 加密每条密钥，密文(iv+ct+mac)以 JSON 信封存入 SharedPreferences；
+/// - 用 AES-GCM-256 加密每条密钥，密文(iv+ct+mac)以 JSON 信封存入 [KeyValueStore]；
 /// - 加密主密钥首次运行随机生成（32 字节），base64 持久化在本地。
 ///
 /// 安全级别说明：主密钥与密文同在本机，属于**本地混淆/加密**——可防止配置文件
@@ -18,7 +17,7 @@ import 'preferences.dart';
 class EncryptedSecretStore {
   EncryptedSecretStore(this._prefs);
 
-  final SharedPreferences _prefs;
+  final KeyValueStore _prefs;
 
   /// 主密钥（base64）持久化键。
   static const masterKeyPrefKey = 'app.local_secret_key_v1';
@@ -89,5 +88,5 @@ class EncryptedSecretStore {
 
 /// 全局本地加密凭证存储。
 final encryptedSecretStoreProvider = Provider<EncryptedSecretStore>((ref) {
-  return EncryptedSecretStore(ref.watch(sharedPreferencesProvider));
+  return EncryptedSecretStore(ref.watch(keyValueStoreProvider));
 });

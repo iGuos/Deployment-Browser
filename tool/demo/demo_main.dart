@@ -24,7 +24,9 @@ import 'package:window_manager/window_manager.dart';
 
 import 'package:deployment/app.dart';
 import 'package:deployment/core/notifications/build_notifier.dart';
+import 'package:deployment/core/storage/key_value_store.dart';
 import 'package:deployment/core/storage/preferences.dart';
+import 'package:deployment/core/storage/shared_preferences_key_value_store.dart';
 import 'package:deployment/features/release/application/release_controller.dart';
 import 'package:deployment/features/settings/data/jenkins_accounts_repository.dart';
 import 'package:deployment/plug/network_proxy/application/network_proxy_application.dart';
@@ -147,7 +149,7 @@ Future<void> main() async {
   final container = ProviderContainer(
     overrides: [
       sharedPreferencesProvider.overrideWithValue(prefs),
-      networkProxySharedPreferencesProvider.overrideWithValue(prefs),
+      keyValueStoreProvider.overrideWithValue(SharedPreferencesKeyValueStore(prefs)),
       networkProxyLoggerProvider.overrideWithValue((message, {error, stackTrace}) {}),
     ],
   );

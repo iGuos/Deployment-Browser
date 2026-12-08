@@ -32,8 +32,8 @@ class _ErrorLogViewerDialog extends StatelessWidget {
       content: SizedBox(
         width: 640,
         height: 480,
-        child: ListenableBuilder(
-          listenable: errorLogService,
+        child: StreamBuilder<void>(
+          stream: errorLogService.changes,
           builder: (ctx, _) {
             final entries = errorLogService.entries;
             if (entries.isEmpty) {

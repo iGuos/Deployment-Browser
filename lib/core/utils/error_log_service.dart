@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:logger/logger.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:meta/meta.dart';
+
+import '../storage/key_value_store.dart';
 
 /// 单条异常记录。
 @immutable
@@ -49,24 +50,30 @@ class ErrorLogEntry {
 
 /// 应用异常日志服务。
 ///
-/// 由全局错误处理器（[FlutterError.onError] / [PlatformDispatcher.onError]）
-/// 以及 [appLogger] 的 warning / error / fatal 输出共同写入；UI 通过
-/// [ChangeNotifier] 订阅刷新。最近 [maxEntries] 条会持久化到
-/// [SharedPreferences]，供下次启动查看。
-class ErrorLogService extends ChangeNotifier {
+/// 由全局错误处理器（FlutterError.onError / PlatformDispatcher.onError）
+/// 以及 appLogger 的 warning / error / fatal 输出共同写入；UI 订阅 [changes]
+/// 刷新。最近 [maxEntries] 条会持久化到 [KeyValueStore]，供下次启动查看。
+/// 不依赖 Flutter，无 GUI 服务端也会经 appLogger 引用到它（不绑定存储，只留内存）。
+class ErrorLogService {
   ErrorLogService({this.maxEntries = 200});
 
   final int maxEntries;
   static const _kPrefsKey = 'app.error_log.entries_v1';
 
   final List<ErrorLogEntry> _entries = <ErrorLogEntry>[];
-  SharedPreferences? _prefs;
+  KeyValueStore? _prefs;
   bool _loaded = false;
+  final StreamController<void> _changes = StreamController<void>.broadcast();
 
   List<ErrorLogEntry> get entries => List.unmodifiable(_entries);
 
+  /// 记录增减时发出一次事件。
+  Stream<void> get changes => _changes.stream;
+
+  void _notify() => _changes.add(null);
+
   /// 应用启动后绑定持久化层，加载历史记录。
-  Future<void> bind(SharedPreferences prefs) async {
+  Future<void> bind(KeyValueStore prefs) async {
     if (_loaded && identical(_prefs, prefs)) return;
     _prefs = prefs;
     final raw = prefs.getString(_kPrefsKey);
@@ -84,7 +91,7 @@ class ErrorLogService extends ChangeNotifier {
       }
     }
     _loaded = true;
-    notifyListeners();
+    _notify();
   }
 
   void record({
@@ -105,21 +112,21 @@ class ErrorLogService extends ChangeNotifier {
       _entries.removeRange(maxEntries, _entries.length);
     }
     _persist();
-    notifyListeners();
+    _notify();
   }
 
   Future<void> clear() async {
     if (_entries.isEmpty) return;
     _entries.clear();
     await _prefs?.remove(_kPrefsKey);
-    notifyListeners();
+    _notify();
   }
 
   void _persist() {
     final prefs = _prefs;
     if (prefs == null) return;
     final encoded = jsonEncode(_entries.map((e) => e.toJson()).toList());
-    // 注意：SharedPreferences.setString 返回 Future，但这里用 fire-and-forget
+    // 注意：setString 返回 Future，但这里用 fire-and-forget
     // 即可，UI 已经基于内存状态刷新。
     unawaited(prefs.setString(_kPrefsKey, encoded));
   }

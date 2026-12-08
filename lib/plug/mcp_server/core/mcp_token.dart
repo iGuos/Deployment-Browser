@@ -1,4 +1,7 @@
-import 'package:flutter/foundation.dart';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:meta/meta.dart';
 
 /// 一个 MCP 访问令牌：调用方需在请求头 `Authorization: Bearer <secret>`
 /// （或 `X-MCP-Token: <secret>`）中携带 [secret] 才能调用接口。
@@ -32,6 +35,16 @@ class McpToken {
   final List<String> allowedProjectFullNames;
 
   final int createdAtMs;
+
+  /// 新令牌的本地 id。
+  static String generateId() => 'tok_${DateTime.now().microsecondsSinceEpoch}';
+
+  /// 新令牌的鉴权串：`mcp_` + 24 字节安全随机数的 base64url（去掉填充）。
+  static String generateSecret() {
+    final rnd = Random.secure();
+    final bytes = List<int>.generate(24, (_) => rnd.nextInt(256));
+    return 'mcp_${base64Url.encode(bytes).replaceAll('=', '')}';
+  }
 
   bool get scopesAllAccounts => allowedAccountIds.isEmpty;
   bool get scopesAllProjects => allowedProjectFullNames.isEmpty;

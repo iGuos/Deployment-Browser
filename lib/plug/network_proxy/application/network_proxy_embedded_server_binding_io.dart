@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/storage/key_value_store.dart';
 import '../core/http_forward_proxy_server.dart';
 import '../core/network_proxy_state.dart';
 import '../core/network_proxy_state_codec.dart';
@@ -36,15 +37,15 @@ void registerNetworkProxyEmbeddedServer(Ref ref) {
   // 启动时先刷新一次磁盘配置，确保上次退出前保存的监听开关会立即恢复。
   unawaited(ref.read(networkProxyStateProvider.notifier).reloadFromDisk());
 
-  /// 独立代理窗口（另一引擎/进程）写入 prefs 后，主进程内存缓存不会自动更新，需 [SharedPreferences.reload] 再比对。
+  /// 独立代理窗口（另一引擎/进程）写入 prefs 后，主进程内存缓存不会自动更新，需 [KeyValueStore.reload] 再比对。
   final poll = Timer.periodic(const Duration(seconds: 2), (_) {
     unawaited(() async {
-      final prefs = ref.read(networkProxySharedPreferencesProvider);
+      final prefs = ref.read(keyValueStoreProvider);
       try {
         await prefs.reload();
       } catch (e, st) {
         logger(
-          'SharedPreferences.reload 失败（代理状态轮询跳过）',
+          '配置 reload 失败（代理状态轮询跳过）',
           error: e,
           stackTrace: st,
         );

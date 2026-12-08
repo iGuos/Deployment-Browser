@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -706,7 +705,7 @@ class _McpTokenEditorDialogState extends ConsumerState<_McpTokenEditorDialog> {
     super.initState();
     final e = widget.existing;
     _labelController = TextEditingController(text: e?.label ?? '');
-    _secret = e?.secret ?? _generateSecret();
+    _secret = e?.secret ?? McpToken.generateSecret();
     _accounts = {...?e?.allowedAccountIds};
     _projects = {...?e?.allowedProjectFullNames};
   }
@@ -715,12 +714,6 @@ class _McpTokenEditorDialogState extends ConsumerState<_McpTokenEditorDialog> {
   void dispose() {
     _labelController.dispose();
     super.dispose();
-  }
-
-  static String _generateSecret() {
-    final rnd = Random.secure();
-    final bytes = List<int>.generate(24, (_) => rnd.nextInt(256));
-    return 'mcp_${base64Url.encode(bytes).replaceAll('=', '')}';
   }
 
   Future<void> _confirmRegenerate() async {
@@ -744,14 +737,14 @@ class _McpTokenEditorDialogState extends ConsumerState<_McpTokenEditorDialog> {
       ),
     );
     if (ok == true && mounted) {
-      setState(() => _secret = _generateSecret());
+      setState(() => _secret = McpToken.generateSecret());
     }
   }
 
   void _save() {
     final e = widget.existing;
     final token = McpToken(
-      id: e?.id ?? 'tok_${DateTime.now().microsecondsSinceEpoch}',
+      id: e?.id ?? McpToken.generateId(),
       label: _labelController.text.trim(),
       secret: _secret,
       allowedAccountIds: _accounts.toList(growable: false),

@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:meta/meta.dart';
 
 /// 构建参数类型（取自 Jenkins parameterDefinitions）。
 enum BuildParameterKind {

@@ -13,6 +13,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../../../core/storage/key_value_store.dart';
+import '../../../core/storage/shared_preferences_key_value_store.dart';
 import '../core/mitm_certificate_manager.dart';
 import '../application/embedded_proxy_log_cross_window_io.dart';
 import '../application/embedded_proxy_request_log_provider.dart';
@@ -118,7 +120,9 @@ class ProxySettingsStandaloneApp extends StatelessWidget {
         }
         return ProviderScope(
           overrides: [
-            networkProxySharedPreferencesProvider.overrideWithValue(snap.data!),
+            keyValueStoreProvider.overrideWithValue(
+              SharedPreferencesKeyValueStore(snap.data!),
+            ),
           ],
           child: _ProxySettingsMaterialApp(prefs: snap.data!),
         );
@@ -196,7 +200,9 @@ class ProxyLiveLogStandaloneApp extends StatelessWidget {
         }
         return ProviderScope(
           overrides: [
-            networkProxySharedPreferencesProvider.overrideWithValue(snap.data!),
+            keyValueStoreProvider.overrideWithValue(
+              SharedPreferencesKeyValueStore(snap.data!),
+            ),
           ],
           child: _ProxyLiveLogMaterialApp(prefs: snap.data!),
         );

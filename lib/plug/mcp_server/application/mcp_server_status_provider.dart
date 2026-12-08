@@ -1,5 +1,5 @@
-import 'package:flutter/foundation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:meta/meta.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// 内嵌 MCP 服务器的实时运行状态，供设置面板显示「监听中 / 未运行 / 绑定失败」。
 @immutable

@@ -1332,7 +1332,7 @@ class _AccountEditorDialogState extends ConsumerState<_AccountEditorDialog> {
     setState(() => _saving = true);
     try {
       final cfg = _draftConfig();
-      final id = widget.initial?.id ?? _generateId(cfg);
+      final id = widget.initial?.id ?? JenkinsAccount.generateId(cfg);
       final name = _nameCtrl.text.trim().isEmpty ? cfg.displayHost : _nameCtrl.text.trim();
       final account = JenkinsAccount(id: id, name: name, config: cfg);
       if (!mounted) return;
@@ -1340,12 +1340,6 @@ class _AccountEditorDialogState extends ConsumerState<_AccountEditorDialog> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
-  }
-
-  String _generateId(JenkinsConfig cfg) {
-    final base =
-        '${cfg.username}@${cfg.displayHost}'.replaceAll(RegExp(r'[^A-Za-z0-9_.@-]'), '_');
-    return '$base-${DateTime.now().millisecondsSinceEpoch}';
   }
 
   @override

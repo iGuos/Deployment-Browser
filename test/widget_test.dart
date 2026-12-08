@@ -1,5 +1,7 @@
 import 'package:deployment/app.dart';
+import 'package:deployment/core/storage/key_value_store.dart';
 import 'package:deployment/core/storage/preferences.dart';
+import 'package:deployment/core/storage/shared_preferences_key_value_store.dart';
 import 'package:deployment/plug/network_proxy/application/network_proxy_application.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,7 +17,9 @@ void main() {
       ProviderScope(
         overrides: [
           sharedPreferencesProvider.overrideWithValue(prefs),
-          networkProxySharedPreferencesProvider.overrideWithValue(prefs),
+          keyValueStoreProvider.overrideWithValue(
+            SharedPreferencesKeyValueStore(prefs),
+          ),
           networkProxyLoggerProvider.overrideWithValue(
             (message, {error, stackTrace}) {},
           ),

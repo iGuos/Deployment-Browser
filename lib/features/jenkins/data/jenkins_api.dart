@@ -1043,9 +1043,12 @@ class JenkinsApi {
   }
 
   String _treeQuery(int depth) {
+    // lastBuild / lastCompletedBuild 供侧栏结果圆点与 MCP list_projects 使用；目录没有这两个字段，Jenkins 会忽略。
+    const fields =
+        'name,url,_class,color,buildable,lastBuild[number],lastCompletedBuild[result]';
     String build(int d) {
-      if (d <= 0) return 'jobs[name,url,_class,color,buildable]';
-      return 'jobs[name,url,_class,color,buildable,${build(d - 1)}]';
+      if (d <= 0) return 'jobs[$fields]';
+      return 'jobs[$fields,${build(d - 1)}]';
     }
 
     return build(depth);

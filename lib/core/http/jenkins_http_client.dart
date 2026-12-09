@@ -106,14 +106,10 @@ class _LightLogInterceptor extends Interceptor {
 JenkinsException toJenkinsException(Object error) {
   if (error is JenkinsException) return error;
   if (error is DioException) {
-    final code = error.response?.statusCode;
-    final body = error.response?.data;
-    final bodyText = body is String ? body.trim() : null;
-    final bodyHint = bodyText == null || bodyText.isEmpty
-        ? null
-        : bodyText.length > 500
-        ? '${bodyText.substring(0, 500)}...'
-        : bodyText;
+    final response = error.response;
+    final code = response?.statusCode;
+    final bodyText = _responseBodyText(response?.data);
+    final bodyHint = _bodyHint(bodyText);
     if (_isProxyCertificateRequired(error)) {
       return JenkinsException(
         message: 'HTTPS 解密抓包需要先在手机安装并完全信任根证书',
@@ -123,8 +119,13 @@ JenkinsException toJenkinsException(Object error) {
         proxyCertificateRequired: true,
       );
     }
+    final fromJenkins = response == null || _looksLikeJenkinsResponse(response);
     final hint = switch (code) {
-      401 => '鉴权失败：请检查用户名 / Token / 密码',
+      401 || 403 when !fromJenkins => _withBodyHint(
+        '请求被 Jenkins 前面的网关或防火墙拦截，没有到达 Jenkins，常见原因是 IP 白名单',
+        bodyHint,
+      ),
+      401 => _withBodyHint('鉴权失败：请检查用户名 / Token / 密码', bodyHint),
       403 =>
         bodyHint == null
             ? '权限不足：当前用户无访问该资源的权限，或 Jenkins CSRF crumb 校验失败'
@@ -141,6 +142,70 @@ JenkinsException toJenkinsException(Object error) {
   }
   return JenkinsException(message: error.toString(), cause: error);
 }
+
+/// 响应是不是 Jenkins（或它内置的 Jetty）自己回的。
+///
+/// 实测：Jenkins 页面级的 401 / 403 带 `X-Jenkins`、`X-Jenkins-Session`；Basic Auth 失败的 401
+/// 由 Jetty 直接回，不带 `X-Jenkins`，但带 `WWW-Authenticate: Basic realm="Jenkins"` 和
+/// `Server: Jetty(...)`。这些都没有，才认为是 Jenkins 前面的网关 / 防火墙回的。
+bool _looksLikeJenkinsResponse(Response<dynamic> response) {
+  final headers = response.headers;
+  if (headers.value('x-jenkins') != null ||
+      headers.value('x-jenkins-session') != null ||
+      headers.value('x-hudson') != null) {
+    return true;
+  }
+  final auth = headers.value('www-authenticate') ?? '';
+  if (auth.toLowerCase().contains('jenkins')) return true;
+  final server = headers.value('server') ?? '';
+  return server.toLowerCase().startsWith('jetty');
+}
+
+/// 把响应体转成文字：JSON 对象优先取 message / error 字段，其余 JSON 原样序列化。
+String? _responseBodyText(Object? data) {
+  if (data == null) return null;
+  if (data is String) return data.trim();
+  if (data is Map) {
+    for (final key in const ['message', 'error']) {
+      final value = data[key];
+      if (value is String && value.trim().isNotEmpty) return value.trim();
+    }
+  }
+  if (data is Map || data is List) {
+    try {
+      return jsonEncode(data);
+    } catch (_) {
+      return data.toString();
+    }
+  }
+  return data.toString();
+}
+
+/// 提示里展示的响应内容：HTML 页面去掉标签只留文字，超过 500 字截断。
+String? _bodyHint(String? bodyText) {
+  if (bodyText == null || bodyText.isEmpty) return null;
+  var text = bodyText;
+  final lower = text.toLowerCase();
+  if (lower.startsWith('<!doctype html') || lower.contains('<html')) {
+    text = text
+        .replaceAll(
+          RegExp(
+            r'<(script|style)[^>]*>.*?</\1>',
+            caseSensitive: false,
+            dotAll: true,
+          ),
+          ' ',
+        )
+        .replaceAll(RegExp(r'<[^>]+>'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (text.isEmpty) return null;
+  }
+  return text.length > 500 ? '${text.substring(0, 500)}...' : text;
+}
+
+String _withBodyHint(String hint, String? bodyHint) =>
+    bodyHint == null ? hint : '$hint：$bodyHint';
 
 bool _isProxyCertificateRequired(DioException error) {
   if (error.response?.statusCode == 428) return true;
